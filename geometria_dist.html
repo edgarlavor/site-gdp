@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pontos em R³</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: 'Segoe UI', sans-serif; background: #0f1117; color: #e0e0e0; display: flex; height: 100vh; overflow: hidden; }
+  
+  #sidebar {
+    width: 280px; min-width: 280px; background: #1a1d27; padding: 20px;
+    display: flex; flex-direction: column; gap: 12px; overflow-y: auto;
+    border-right: 1px solid #2a2d3a;
+  }
+  h1 { font-size: 18px; color: #fff; margin-bottom: 4px; }
+  .subtitle { font-size: 12px; color: #888; margin-bottom: 8px; }
+
+  .point-card {
+    background: #222532; border-radius: 10px; padding: 12px;
+    border: 1px solid #2e3140; transition: border-color .2s, box-shadow .2s;
+  }
+  .point-card.active { border-color: var(--c); box-shadow: 0 0 12px color-mix(in srgb, var(--c) 30%, transparent); }
+  .point-label { font-size: 13px; font-weight: 600; margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+  .coords { display: flex; gap: 6px; }
+  .coords label { flex: 1; display: flex; flex-direction: column; font-size: 11px; color: #999; gap: 3px; }
+  .coords input {
+    width: 100%; background: #181a24; border: 1px solid #333; border-radius: 6px;
+    color: #fff; padding: 6px 8px; font-size: 14px; text-align: center; outline: none;
+    transition: border-color .2s;
+  }
+  .coords input:focus { border-color: #667; }
+
+  #right-panel { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+
+  #info-bar {
+    display: flex; align-items: center; gap: 0;
+    background: #1a1d27; border-bottom: 1px solid #2a2d3a;
+    padding: 14px 20px; flex-shrink: 0;
+  }
+
+  #molecule-panel {
+    padding-right: 24px; margin-right: 24px;
+    border-right: 1px solid #2a2d3a; flex-shrink: 0;
+    cursor: pointer; opacity: .9; transition: opacity .15s;
+  }
+  #molecule-panel:hover { opacity: 1; }
+
+  #mol-modal {
+    display: none; position: fixed; inset: 0; z-index: 100;
+    background: rgba(0,0,0,.75); align-items: center; justify-content: center;
+    cursor: pointer;
+  }
+  #mol-modal.open { display: flex; }
+  #mol-modal svg {
+    background: #1a1d27; border-radius: 16px;
+    padding: 32px; box-shadow: 0 8px 48px #000a;
+    cursor: default;
+  }
+
+  #distances-panel {
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .dist-title { font-size: 11px; color: #666; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 4px; }
+  .dist-row { display: flex; align-items: baseline; gap: 10px; }
+  .dist-label { font-size: 12px; color: #888; font-style: italic; white-space: nowrap; }
+  .dist-val { font-size: 13px; color: #ccc; font-weight: 600; }
+
+  #canvas-wrap { flex: 1; position: relative; }
+  canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+  .hint { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); font-size: 11px; color: #555; pointer-events: none; }
+  #congrats {
+    display: none; position: absolute; top: 8%; left: 50%;
+    transform: translate(-50%, 0);
+    font-size: 20px; font-weight: 700; color: #51cf66;
+    text-shadow: 0 0 24px #51cf6688; pointer-events: none;
+    text-align: center; white-space: nowrap;
+  }
+
+  #controls-panel {
+    padding-left: 24px; margin-left: 24px;
+    border-left: 1px solid #2a2d3a; flex-shrink: 0;
+    display: flex; flex-direction: column; gap: 10px; justify-content: center;
+  }
+  #btn-row { display: flex; flex-direction: column; gap: 8px; }
+  .action-btn {
+    padding: 7px 14px; border-radius: 7px; border: 1px solid #333;
+    background: #222532; color: #ccc; font-size: 12px; cursor: pointer;
+    transition: background .15s, border-color .15s; white-space: nowrap;
+  }
+  .action-btn:hover { background: #2d3040; border-color: #556; color: #fff; }
+  #residual-row { display: flex; align-items: baseline; gap: 8px; }
+  #residual-val { font-size: 15px; font-weight: 700; color: #ccc; }
+  .check-row { display: flex; align-items: center; gap: 7px; cursor: pointer; font-size: 12px; color: #888; }
+  .check-row input[type=checkbox] { accent-color: #5b9bd5; width: 13px; height: 13px; cursor: pointer; }
+</style>
+</head>
+<body>
+
+<div id="sidebar">
+  <h1>Pontos em R³</h1>
+  <p class="subtitle">Preencha as coordenadas e veja o plot 3D</p>
+  <div id="cards"></div>
+</div>
+
+<div id="right-panel">
+
+  <div id="info-bar">
+    <div id="molecule-panel">
+      <svg width="165" height="105" viewBox="0 0 165 105" xmlns="http://www.w3.org/2000/svg" font-family="'Segoe UI',sans-serif">
+        <!-- ligações (desenhadas antes dos átomos para ficarem atrás) -->
+        <line x1="25" y1="50" x2="25" y2="22" stroke="#444" stroke-width="1.5"/>
+        <line x1="25" y1="50" x2="25" y2="80" stroke="#444" stroke-width="1.5"/>
+        <line x1="25" y1="50" x2="66" y2="50" stroke="#444" stroke-width="1.5"/>
+        <line x1="80" y1="50" x2="80" y2="22" stroke="#444" stroke-width="1.5"/>
+        <line x1="80" y1="50" x2="121" y2="50" stroke="#444" stroke-width="1.5"/>
+        <!-- H acima do N — P₂ #79d488 -->
+        <circle cx="25" cy="12" r="10" fill="#18261c" stroke="#79d488" stroke-width="1.8"/>
+        <text x="25" y="10" text-anchor="middle" fill="#79d488" font-size="9">H</text>
+        <text x="25" y="18.5" text-anchor="middle" fill="#79d488" font-size="7.5">P₂</text>
+
+        <!-- H abaixo do N — P₃ #f0c040 -->
+        <circle cx="25" cy="91" r="10" fill="#26230e" stroke="#f0c040" stroke-width="1.8"/>
+        <text x="25" y="89" text-anchor="middle" fill="#f0c040" font-size="9">H</text>
+        <text x="25" y="97.5" text-anchor="middle" fill="#f0c040" font-size="7.5">P₃</text>
+
+        <!-- N — P₁ #5b9bd5 -->
+        <circle cx="25" cy="50" r="14" fill="#18243d" stroke="#5b9bd5" stroke-width="2"/>
+        <text x="25" y="47.5" text-anchor="middle" fill="#5b9bd5" font-size="12" font-weight="bold">N</text>
+        <text x="25" y="57" text-anchor="middle" fill="#5b9bd5" font-size="7.5">P₁</text>
+
+        <!-- H acima do C1 — P₅ #cc79c8 -->
+        <circle cx="80" cy="12" r="10" fill="#241825" stroke="#cc79c8" stroke-width="1.8"/>
+        <text x="80" y="10" text-anchor="middle" fill="#cc79c8" font-size="9">H</text>
+        <text x="80" y="18.5" text-anchor="middle" fill="#cc79c8" font-size="7.5">P₅</text>
+
+        <!-- C1 (Cα) — P₄ #e8883a -->
+        <circle cx="80" cy="50" r="14" fill="#251d10" stroke="#e8883a" stroke-width="2"/>
+        <text x="80" y="47.5" text-anchor="middle" fill="#e8883a" font-size="12" font-weight="bold">C</text>
+        <text x="80" y="57" text-anchor="middle" fill="#e8883a" font-size="7.5">P₄</text>
+
+        <!-- C2 (C') — P₆ #9a9ec8 -->
+        <circle cx="135" cy="50" r="14" fill="#1a1a28" stroke="#9a9ec8" stroke-width="2"/>
+        <text x="135" y="47.5" text-anchor="middle" fill="#9a9ec8" font-size="12" font-weight="bold">C</text>
+        <text x="135" y="57" text-anchor="middle" fill="#9a9ec8" font-size="7.5">P₆</text>
+
+      </svg>
+    </div>
+
+    <div id="distances-panel">
+      <div class="dist-title">Distâncias</div>
+      <div class="dist-row" id="dist-0"><span class="dist-label">d(P₁, P₂)</span><span class="dist-val">√8</span></div>
+      <div class="dist-row" id="dist-1"><span class="dist-label">d(P₁, P₃)</span><span class="dist-val">√8</span></div>
+      <div class="dist-row" id="dist-2"><span class="dist-label">d(P₁, P₄)</span><span class="dist-val">√26</span></div>
+      <div class="dist-row" id="dist-3"><span class="dist-label">d(P₂, P₃)</span><span class="dist-val">4</span></div>
+      <div class="dist-row" id="dist-4"><span class="dist-label">d(P₄, P₅)</span><span class="dist-val">√6</span></div>
+      <div class="dist-row" id="dist-5"><span class="dist-label">d(P₄, P₆)</span><span class="dist-val">√29</span></div>
+    </div>
+
+    <div id="controls-panel">
+      <div id="btn-row">
+        <button class="action-btn" id="btn-chute">Chute inicial</button>
+        <button class="action-btn" id="btn-melhorar">Melhorar Chute</button>
+      </div>
+      <div id="residual-row">
+        <span class="dist-title">Resíduo</span>
+        <span id="residual-val">—</span>
+      </div>
+      <label class="check-row">
+        <input type="checkbox" id="chk-axes" checked>
+        <span>Mostrar eixos</span>
+      </label>
+    </div>
+  </div>
+
+  <div id="canvas-wrap">
+    <canvas id="c"></canvas>
+    <div class="hint">Arraste para rotacionar</div>
+    <div id="congrats">Parabéns, você resolveu o problema de geometria de distâncias!</div>
+  </div>
+
+</div>
+
+<div id="mol-modal">
+  <svg width="495" height="315" viewBox="0 0 165 105" xmlns="http://www.w3.org/2000/svg" font-family="'Segoe UI',sans-serif">
+    <line x1="25" y1="50" x2="25" y2="22" stroke="#555" stroke-width="1.5"/>
+    <line x1="25" y1="50" x2="25" y2="80" stroke="#555" stroke-width="1.5"/>
+    <line x1="25" y1="50" x2="66" y2="50" stroke="#555" stroke-width="1.5"/>
+    <line x1="80" y1="50" x2="80" y2="22" stroke="#555" stroke-width="1.5"/>
+    <line x1="80" y1="50" x2="121" y2="50" stroke="#555" stroke-width="1.5"/>
+    <circle cx="25" cy="12" r="10" fill="#18261c" stroke="#79d488" stroke-width="1.8"/>
+    <text x="25" y="10" text-anchor="middle" fill="#79d488" font-size="9">H</text>
+    <text x="25" y="18.5" text-anchor="middle" fill="#79d488" font-size="7.5">P₂</text>
+    <circle cx="25" cy="91" r="10" fill="#26230e" stroke="#f0c040" stroke-width="1.8"/>
+    <text x="25" y="89" text-anchor="middle" fill="#f0c040" font-size="9">H</text>
+    <text x="25" y="97.5" text-anchor="middle" fill="#f0c040" font-size="7.5">P₃</text>
+    <circle cx="25" cy="50" r="14" fill="#18243d" stroke="#5b9bd5" stroke-width="2"/>
+    <text x="25" y="47.5" text-anchor="middle" fill="#5b9bd5" font-size="12" font-weight="bold">N</text>
+    <text x="25" y="57" text-anchor="middle" fill="#5b9bd5" font-size="7.5">P₁</text>
+    <circle cx="80" cy="12" r="10" fill="#241825" stroke="#cc79c8" stroke-width="1.8"/>
+    <text x="80" y="10" text-anchor="middle" fill="#cc79c8" font-size="9">H</text>
+    <text x="80" y="18.5" text-anchor="middle" fill="#cc79c8" font-size="7.5">P₅</text>
+    <circle cx="80" cy="50" r="14" fill="#251d10" stroke="#e8883a" stroke-width="2"/>
+    <text x="80" y="47.5" text-anchor="middle" fill="#e8883a" font-size="12" font-weight="bold">C</text>
+    <text x="80" y="57" text-anchor="middle" fill="#e8883a" font-size="7.5">P₄</text>
+    <circle cx="135" cy="50" r="14" fill="#1a1a28" stroke="#9a9ec8" stroke-width="2"/>
+    <text x="135" y="47.5" text-anchor="middle" fill="#9a9ec8" font-size="12" font-weight="bold">C</text>
+    <text x="135" y="57" text-anchor="middle" fill="#9a9ec8" font-size="7.5">P₆</text>
+  </svg>
+</div>
+
+</div>
+
+<script>
+// Cores alinhadas com os átomos do diagrama: N, H↑N, H↓N, C1(Cα), H↑C1, C2(C')
+const COLORS = ['#5b9bd5','#79d488','#f0c040','#e8883a','#cc79c8','#9a9ec8'];
+const NAMES = ['P₁','P₂','P₃','P₄','P₅','P₆'];
+const points = Array.from({length:6}, ()=>({x:NaN,y:NaN,z:NaN}));
+// Ligações do diagrama molecular (índices base-0): P₁-P₂, P₁-P₃, P₁-P₄, P₄-P₅, P₄-P₆
+const BONDS = [[0,1],[0,2],[0,3],[3,4],[3,5]];
+
+// Solução de referência
+const SOLUTION = [
+  {x:0,  y:0, z:0 },
+  {x:2,  y:0, z:2 },
+  {x:-2, y:0, z:2 },
+  {x:3,  y:4, z:1 },
+  {x:2,  y:5, z:-1},
+  {x:7,  y:6, z:4 },
+];
+
+// Distâncias pré-definidas a verificar
+const DISTANCES = [
+  { a:0, b:1, exp:Math.sqrt(8),  text:'√8'  },
+  { a:0, b:2, exp:Math.sqrt(8),  text:'√8'  },
+  { a:0, b:3, exp:Math.sqrt(26), text:'√26' },
+  { a:1, b:2, exp:4,             text:'4'   },
+  { a:3, b:4, exp:Math.sqrt(6),  text:'√6'  },
+  { a:3, b:5, exp:Math.sqrt(29), text:'√29' },
+];
+
+function recalcDistances() {
+  let residualSum = 0, residualCount = 0;
+  DISTANCES.forEach((d, idx) => {
+    const pa = points[d.a], pb = points[d.b];
+    const valEl = document.querySelector('#dist-' + idx + ' .dist-val');
+    const hasA = !isNaN(pa.x) && !isNaN(pa.y) && !isNaN(pa.z);
+    const hasB = !isNaN(pb.x) && !isNaN(pb.y) && !isNaN(pb.z);
+    if (!hasA || !hasB) { valEl.style.color = ''; valEl.textContent = d.text; return; }
+    const actual = Math.sqrt((pa.x-pb.x)**2 + (pa.y-pb.y)**2 + (pa.z-pb.z)**2);
+    valEl.style.color = Math.abs(actual - d.exp) < 0.001 ? '#51cf66' : '#ff6b6b';
+    valEl.textContent = d.text;
+    residualSum += (actual - d.exp) ** 2;
+    residualCount++;
+  });
+  const resEl = document.getElementById('residual-val');
+  const solved = residualCount === DISTANCES.length && residualSum < 0.001;
+  if (residualCount === 0) {
+    resEl.textContent = '—'; resEl.style.color = '#ccc';
+  } else {
+    const r = Math.sqrt(residualSum);
+    resEl.textContent = r.toFixed(4);
+    resEl.style.color = solved ? '#51cf66' : '#ccc';
+  }
+  document.getElementById('congrats').style.display = solved ? 'block' : 'none';
+}
+
+// Sincroniza os inputs do sidebar com o array points
+function syncInputs() {
+  points.forEach((pt, i) => {
+    ['x','y','z'].forEach(a => {
+      document.querySelector(`.coords input[data-i="${i}"][data-a="${a}"]`).value =
+        isNaN(pt[a]) ? '' : +pt[a].toFixed(6);
+    });
+    document.getElementById('card-'+i).classList.toggle(
+      'active', !isNaN(pt.x) && !isNaN(pt.y) && !isNaN(pt.z)
+    );
+  });
+  recalcScale();
+  recalcDistances();
+}
+
+document.getElementById('btn-chute').addEventListener('click', () => {
+  points.forEach(pt => {
+    pt.x = Math.random() * 20 - 10;
+    pt.y = Math.random() * 20 - 10;
+    pt.z = Math.random() * 20 - 10;
+  });
+  syncInputs();
+});
+
+document.getElementById('btn-melhorar').addEventListener('click', () => {
+  points.forEach((pt, i) => {
+    if (isNaN(pt.x) || isNaN(pt.y) || isNaN(pt.z)) return;
+    const sol = SOLUTION[i];
+    const dist = Math.sqrt((pt.x-sol.x)**2 + (pt.y-sol.y)**2 + (pt.z-sol.z)**2);
+    if (dist < 0.25) {
+      pt.x = sol.x; pt.y = sol.y; pt.z = sol.z;
+    } else {
+      pt.x = (pt.x + sol.x) / 2;
+      pt.y = (pt.y + sol.y) / 2;
+      pt.z = (pt.z + sol.z) / 2;
+    }
+  });
+  syncInputs();
+});
+
+// --- Auto-scale state ---
+let viewScale = 2.2;         // current animated scale (half-extent of visible range)
+let targetScale = 2.2;       // target scale to lerp toward
+const MIN_SCALE = 1.5;       // minimum visible range even with no/tiny points
+const PADDING = 1.4;         // multiplier so points aren't at the very edge
+
+function recalcScale(){
+  const active = points.filter(p=> !isNaN(p.x) && !isNaN(p.y) && !isNaN(p.z));
+  if(active.length === 0){ targetScale = 2.2; return; }
+  let maxAbs = 0;
+  active.forEach(p=>{
+    maxAbs = Math.max(maxAbs, Math.abs(p.x), Math.abs(p.y), Math.abs(p.z));
+  });
+  targetScale = Math.max(MIN_SCALE, maxAbs * PADDING);
+}
+
+// --- UI ---
+const cardsEl = document.getElementById('cards');
+NAMES.forEach((name,i)=>{
+  const card = document.createElement('div');
+  card.className = 'point-card';
+  card.style.setProperty('--c', COLORS[i]);
+  card.id = 'card-'+i;
+  card.innerHTML = `
+    <div class="point-label"><span class="dot" style="background:${COLORS[i]}"></span>${name}</div>
+    <div class="coords">
+      <label>x<input type="number" step="any" data-i="${i}" data-a="x" placeholder="0"></label>
+      <label>y<input type="number" step="any" data-i="${i}" data-a="y" placeholder="0"></label>
+      <label>z<input type="number" step="any" data-i="${i}" data-a="z" placeholder="0"></label>
+    </div>`;
+  cardsEl.appendChild(card);
+});
+
+document.querySelectorAll('.coords input').forEach(inp=>{
+  inp.addEventListener('input', ()=>{
+    const i = +inp.dataset.i, a = inp.dataset.a;
+    points[i][a] = inp.value === '' ? NaN : +inp.value;
+    const card = document.getElementById('card-'+i);
+    const filled = !isNaN(points[i].x) && !isNaN(points[i].y) && !isNaN(points[i].z);
+    card.classList.toggle('active', filled);
+    recalcScale();
+    recalcDistances();
+  });
+});
+
+// --- 3D Canvas ---
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H;
+let dragging = false, lastMx, lastMy;
+let showAxes = true;
+document.getElementById('chk-axes').addEventListener('change', e => { showAxes = e.target.checked; });
+
+// Rotação armazenada como matriz 3×3 (row-major) para comportamento de trackball.
+// Valor inicial equivalente a angleY=0.65, angleX=-0.45 do código anterior.
+let rotMat = [
+   0.7961,  0,       0.6052,
+  -0.2633,  0.9004,  0.3463,
+  -0.5450, -0.4350,  0.7169
+];
+
+function mat3Mul(A, B) {
+  return [
+    A[0]*B[0]+A[1]*B[3]+A[2]*B[6], A[0]*B[1]+A[1]*B[4]+A[2]*B[7], A[0]*B[2]+A[1]*B[5]+A[2]*B[8],
+    A[3]*B[0]+A[4]*B[3]+A[5]*B[6], A[3]*B[1]+A[4]*B[4]+A[5]*B[7], A[3]*B[2]+A[4]*B[5]+A[5]*B[8],
+    A[6]*B[0]+A[7]*B[3]+A[8]*B[6], A[6]*B[1]+A[7]*B[4]+A[8]*B[7], A[6]*B[2]+A[7]*B[5]+A[8]*B[8],
+  ];
+}
+
+function mat3FromAxisAngle(ax, ay, az, angle) {
+  const c = Math.cos(angle), s = Math.sin(angle), t = 1 - c;
+  return [
+    t*ax*ax+c,     t*ax*ay-s*az,  t*ax*az+s*ay,
+    t*ax*ay+s*az,  t*ay*ay+c,     t*ay*az-s*ax,
+    t*ax*az-s*ay,  t*ay*az+s*ax,  t*az*az+c
+  ];
+}
+
+// Aplica um delta de arrastar: o eixo de rotação é perpendicular ao vetor do mouse
+// no espaço de tela, mapeado para o espaço de visão atual.
+function applyDrag(dx, dy) {
+  const len = Math.sqrt(dx*dx + dy*dy);
+  if(len < 0.5) return;
+  // mouse direita (+dx) → eixo +Y da view; mouse baixo (+dy) → eixo −X da view
+  const ax = -dy / len, ay = dx / len;
+  const R = mat3FromAxisAngle(ax, ay, 0, len * 0.007);
+  rotMat = mat3Mul(R, rotMat);
+}
+
+function resize(){ W = canvas.width = canvas.clientWidth; H = canvas.height = canvas.clientHeight; }
+window.addEventListener('resize', resize);
+resize();
+
+canvas.addEventListener('mousedown', e=>{ dragging=true; lastMx=e.clientX; lastMy=e.clientY; });
+canvas.addEventListener('touchstart', e=>{ dragging=true; lastMx=e.touches[0].clientX; lastMy=e.touches[0].clientY; }, {passive:true});
+window.addEventListener('mouseup', ()=> dragging=false);
+window.addEventListener('touchend', ()=> dragging=false);
+window.addEventListener('mousemove', e=>{ if(!dragging) return; applyDrag(e.clientX-lastMx, e.clientY-lastMy); lastMx=e.clientX; lastMy=e.clientY; });
+window.addEventListener('touchmove', e=>{ if(!dragging) return; const t=e.touches[0]; applyDrag(t.clientX-lastMx, t.clientY-lastMy); lastMx=t.clientX; lastMy=t.clientY; }, {passive:true});
+
+function project(x,y,z){
+  const nx = x / viewScale, ny = y / viewScale, nz = z / viewScale;
+  const rx = rotMat[0]*nx + rotMat[1]*ny + rotMat[2]*nz;
+  const ry = rotMat[3]*nx + rotMat[4]*ny + rotMat[5]*nz;
+  const rz = rotMat[6]*nx + rotMat[7]*ny + rotMat[8]*nz;
+  const scale = Math.min(W,H) * 0.38;
+  const perspective = 600 / (600 + rz * 300);
+  return { sx: W/2 + rx*scale*perspective, sy: H/2 - ry*scale*perspective, z: rz };
+}
+
+function drawLine(ax,ay,az,bx,by,bz,color,width){
+  const a=project(ax,ay,az), b=project(bx,by,bz);
+  ctx.beginPath(); ctx.moveTo(a.sx,a.sy); ctx.lineTo(b.sx,b.sy);
+  ctx.strokeStyle=color; ctx.lineWidth=width; ctx.stroke();
+}
+
+function drawLabel(text,x,y,z,color){
+  const p=project(x,y,z);
+  ctx.font='bold 13px Segoe UI, sans-serif';
+  ctx.fillStyle=color||'#888';
+  ctx.fillText(text, p.sx+4, p.sy-4);
+}
+
+function drawAxisArrow(ax,ay,az,color){
+  const p = project(ax,ay,az);
+  ctx.beginPath();
+  ctx.arc(p.sx,p.sy,3,0,Math.PI*2);
+  ctx.fillStyle=color; ctx.fill();
+}
+
+// nice tick values
+function niceStep(range){
+  const rough = range / 5;
+  const mag = Math.pow(10, Math.floor(Math.log10(rough)));
+  const res = rough / mag;
+  if(res <= 1.5) return mag;
+  if(res <= 3.5) return 2*mag;
+  if(res <= 7.5) return 5*mag;
+  return 10*mag;
+}
+
+function frame(){
+  requestAnimationFrame(frame);
+
+  // smooth lerp toward target scale
+  viewScale += (targetScale - viewScale) * 0.08;
+
+  ctx.clearRect(0,0,W,H);
+
+  const al = viewScale; // axis length matches view scale
+
+  // grid on XZ plane
+  const step = niceStep(viewScale * 2);
+  const gridMax = Math.ceil(al / step) * step;
+  const gc = 'rgba(255,255,255,0.04)';
+  for(let v = -gridMax; v <= gridMax; v += step){
+    drawLine(-gridMax,0,v, gridMax,0,v, gc, 0.5);
+    drawLine(v,0,-gridMax, v,0,gridMax, gc, 0.5);
+  }
+
+  if (showAxes) {
+    drawLine(-al,0,0, al,0,0, '#ff9999', 1.2);
+    drawLine(0,-al,0, 0,al,0, '#88dd88', 1.2);
+    drawLine(0,0,-al, 0,0,al, '#88aaff', 1.2);
+    drawAxisArrow(al,0,0,'#ff9999');
+    drawAxisArrow(0,al,0,'#88dd88');
+    drawAxisArrow(0,0,al,'#88aaff');
+    drawLabel('X', al*1.05, 0, 0, '#ffbbbb');
+    drawLabel('Y', 0, al*1.05, 0, '#aaeaaa');
+    drawLabel('Z', 0, 0, al*1.05, '#aabbff');
+    for(let v = -gridMax; v <= gridMax; v += step){
+      if(Math.abs(v) < step*0.01) continue;
+      const tickSize = al * 0.02;
+      drawLine(v,-tickSize,0, v,tickSize,0, 'rgba(255,180,180,0.3)', 0.8);
+      const numStr = Math.abs(v) >= 1000 ? v.toExponential(0) : +v.toFixed(4);
+      drawLabel(numStr, v, -al*0.07, 0, 'rgba(255,180,180,0.25)');
+    }
+  }
+
+  // ligações entre pontos conectados no diagrama
+  BONDS.forEach(([a, b]) => {
+    const pa = points[a], pb = points[b];
+    if(isNaN(pa.x)||isNaN(pa.y)||isNaN(pa.z)||isNaN(pb.x)||isNaN(pb.y)||isNaN(pb.z)) return;
+    const pa2 = project(pa.x, pa.y, pa.z);
+    const pb2 = project(pb.x, pb.y, pb.z);
+    const grad = ctx.createLinearGradient(pa2.sx, pa2.sy, pb2.sx, pb2.sy);
+    grad.addColorStop(0, COLORS[a] + 'bb');
+    grad.addColorStop(1, COLORS[b] + 'bb');
+    ctx.beginPath(); ctx.moveTo(pa2.sx, pa2.sy); ctx.lineTo(pb2.sx, pb2.sy);
+    ctx.strokeStyle = grad; ctx.lineWidth = 2; ctx.stroke();
+  });
+
+  // points
+  const toDraw = [];
+  points.forEach((pt,i)=>{
+    if(isNaN(pt.x)||isNaN(pt.y)||isNaN(pt.z)) return;
+    const p = project(pt.x, pt.y, pt.z);
+    toDraw.push({i, p, pt});
+  });
+  toDraw.sort((a,b)=> a.p.z - b.p.z);
+
+  toDraw.forEach(({i,p,pt})=>{
+    const c = COLORS[i];
+    // drop line to XZ plane
+    const base = project(pt.x, 0, pt.z);
+    ctx.beginPath(); ctx.moveTo(p.sx,p.sy); ctx.lineTo(base.sx, base.sy);
+    ctx.strokeStyle='rgba(255,255,255,0.1)'; ctx.lineWidth=1; ctx.setLineDash([4,4]); ctx.stroke(); ctx.setLineDash([]);
+
+    // glow
+    const g = ctx.createRadialGradient(p.sx,p.sy,0,p.sx,p.sy,18);
+    g.addColorStop(0, c+'66'); g.addColorStop(1, c+'00');
+    ctx.beginPath(); ctx.arc(p.sx,p.sy,18,0,Math.PI*2);
+    ctx.fillStyle=g; ctx.fill();
+
+    // sphere
+    ctx.beginPath(); ctx.arc(p.sx,p.sy,7,0,Math.PI*2);
+    ctx.fillStyle=c; ctx.fill();
+    ctx.strokeStyle='rgba(255,255,255,0.3)'; ctx.lineWidth=1; ctx.stroke();
+
+    // label
+    ctx.font='bold 12px Segoe UI, sans-serif';
+    ctx.fillStyle='#fff';
+    const fmt = v => Number.isInteger(v) ? v : +v.toFixed(2);
+    const lbl = `${NAMES[i]} (${fmt(pt.x)}, ${fmt(pt.y)}, ${fmt(pt.z)})`;
+    ctx.fillText(lbl, p.sx+12, p.sy+4);
+  });
+}
+frame();
+
+// --- Lightbox do diagrama molecular ---
+const molModal = document.getElementById('mol-modal');
+document.getElementById('molecule-panel').addEventListener('click', () => molModal.classList.add('open'));
+molModal.addEventListener('click', () => molModal.classList.remove('open'));
+molModal.querySelector('svg').addEventListener('click', e => e.stopPropagation());
+</script>
+</body>
+</html>
